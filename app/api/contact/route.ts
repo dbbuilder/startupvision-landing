@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import escapeHtml from "escape-html";
 import { verifyTurnstile } from "@/lib/turnstile";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 // Escape form input before it goes into email HTML: escape-html encodes & < > " ' (text and attributes).
 const esc = (value: unknown) => escapeHtml(String(value ?? ""));
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // Bot check before any email is sent (fails closed)
+    // Bot check, then rate limit, before any email is sent (both fail closed)
     const ip =
       request.headers.get("x-real-ip") ??
       request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
@@ -52,6 +53,19 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Verification failed. Please try again." },
         { status: turnstile === "not_configured" ? 503 : 403 }
+      );
+    }
+
+    const host = request.headers.get("host") ?? "unknown-host";
+    const limit = await checkRateLimit(`${host}:contact`, [
+      `ip:${ip}`,
+      `email:${String(email).trim().toLowerCase()}`,
+    ]);
+    if (limit !== "ok") {
+      if (limit === "not_configured") console.error("Contact form: rate limit store is not configured");
+      return NextResponse.json(
+        { error: "Too many requests. Please try again later." },
+        { status: limit === "not_configured" ? 503 : 429 }
       );
     }
 

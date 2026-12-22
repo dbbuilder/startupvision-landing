@@ -1,10 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn() }));
+const { sendMock, limitMock } = vi.hoisted(() => ({
+  sendMock: vi.fn(),
+  limitMock: vi.fn(),
+}));
 
 vi.mock("resend", () => ({
   Resend: class {
     emails = { send: sendMock };
+  },
+}));
+
+vi.mock("@upstash/redis", () => ({ Redis: { fromEnv: () => ({}) } }));
+
+vi.mock("@upstash/ratelimit", () => ({
+  Ratelimit: class {
+    static slidingWindow = () => ({});
+    limit = limitMock;
   },
 }));
 
@@ -40,7 +52,10 @@ beforeEach(() => {
   vi.stubEnv("RESEND_API_KEY", "test");
   vi.stubEnv("TURNSTILE_SECRET_KEY", "test-secret");
   vi.stubEnv("TURNSTILE_HOSTNAMES", "startupvision.net,www.startupvision.net");
+  vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.test");
+  vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "test");
   sendMock.mockResolvedValue({ id: "email" });
+  limitMock.mockResolvedValue({ success: true });
 });
 
 afterEach(() => {
@@ -61,6 +76,7 @@ describe("POST /api/contact", () => {
     siteverifyAnswers({ success: false, "error-codes": ["invalid-input-response"] });
     const res = await submit(form);
     expect(res.status).toBe(403);
+    expect(limitMock).not.toHaveBeenCalled();
     expect(sendMock).not.toHaveBeenCalled();
   });
 
@@ -79,10 +95,28 @@ describe("POST /api/contact", () => {
     expect(sendMock).not.toHaveBeenCalled();
   });
 
+  it("returns 429 when over the rate limit", async () => {
+    siteverifyAnswers(passingSiteverify);
+    limitMock.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ success: false });
+    const res = await submit(form);
+    expect(res.status).toBe(429);
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("treats a rate limit store timeout as over the limit", async () => {
+    siteverifyAnswers(passingSiteverify);
+    limitMock.mockResolvedValue({ success: true, reason: "timeout" });
+    const res = await submit(form);
+    expect(res.status).toBe(429);
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
   it("sends the team notification and the confirmation when every check passes", async () => {
     siteverifyAnswers(passingSiteverify);
     const res = await submit(form);
     expect(res.status).toBe(200);
+    expect(limitMock).toHaveBeenCalledWith("startupvision.net:contact:ip:203.0.113.7");
+    expect(limitMock).toHaveBeenCalledWith("startupvision.net:contact:email:ada@example.com");
     expect(sendMock).toHaveBeenCalledTimes(2);
     expect(sendMock.mock.calls[1][0].to).toEqual(["Ada@Example.com"]);
   });
