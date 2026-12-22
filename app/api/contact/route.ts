@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
-import { escapeAttrValue } from "xss";
+import escapeHtml from "escape-html";
 
-// Escape form input before it goes into email HTML (text and attribute values).
-const esc = (value: unknown) => escapeAttrValue(String(value ?? ""));
+// Escape form input before it goes into email HTML: escape-html encodes & < > " ' (text and attributes).
+const esc = (value: unknown) => escapeHtml(String(value ?? ""));
 
 // Lazy initialization to avoid build-time errors
 function getResend() {
