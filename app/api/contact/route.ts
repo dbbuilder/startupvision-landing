@@ -26,8 +26,11 @@ export async function POST(request: Request) {
       projectType,
       budget,
       timeline,
-      description,
+      description: descriptionField,
+      message,
     } = body;
+    // The live form (ConsultingContact) sends "message"; older senders use "description"
+    const description = descriptionField || message;
 
     // Validate required fields
     if (!name || !email || !projectType) {
