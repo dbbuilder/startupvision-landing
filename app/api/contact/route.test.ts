@@ -10,44 +10,93 @@ vi.mock("resend", () => ({
 
 import { POST } from "./route";
 
+const fetchMock = vi.fn();
+
+function siteverifyAnswers(result: object) {
+  fetchMock.mockResolvedValue(new Response(JSON.stringify(result), { status: 200 }));
+}
+
 function submit(body: object) {
   return POST(
     new Request("https://startupvision.net/api/contact", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.7", host: "startupvision.net" },
       body: JSON.stringify(body),
     })
   );
 }
 
-// The payload the live form (ConsultingContact) sends
 const form = {
   name: "Ada",
-  email: "ada@example.com",
-  company: "Analytical Engines",
-  message: "We need an MVP by March.",
+  email: "Ada@Example.com",
   projectType: "Consultation Request",
+  turnstileToken: "token-from-widget",
 };
 
+const passingSiteverify = { success: true, action: "contact", hostname: "startupvision.net" };
+
 beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("RESEND_API_KEY", "test");
+  vi.stubEnv("TURNSTILE_SECRET_KEY", "test-secret");
+  vi.stubEnv("TURNSTILE_HOSTNAMES", "startupvision.net,www.startupvision.net");
   sendMock.mockResolvedValue({ id: "email" });
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
 
 describe("POST /api/contact", () => {
-  it("puts the visitor's message in the team notification", async () => {
+  it("rejects a missing Turnstile token without calling Siteverify or sending email", async () => {
+    const res = await submit({ ...form, turnstileToken: undefined });
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a token that Siteverify fails", async () => {
+    siteverifyAnswers({ success: false, "error-codes": ["invalid-input-response"] });
     const res = await submit(form);
+    expect(res.status).toBe(403);
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a valid token issued for another hostname", async () => {
+    siteverifyAnswers({ ...passingSiteverify, hostname: "evil.example" });
+    const res = await submit(form);
+    expect(res.status).toBe(403);
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses to send when the Turnstile secret is missing", async () => {
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
+    const res = await submit(form);
+    expect(res.status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("sends the team notification and the confirmation when every check passes", async () => {
+    siteverifyAnswers(passingSiteverify);
+    const res = await submit(form);
+    expect(res.status).toBe(200);
+    expect(sendMock).toHaveBeenCalledTimes(2);
+    expect(sendMock.mock.calls[1][0].to).toEqual(["Ada@Example.com"]);
+  });
+
+  it("puts the visitor's message in the team notification", async () => {
+    siteverifyAnswers(passingSiteverify);
+    const res = await submit({ ...form, message: "We need an MVP by March." });
     expect(res.status).toBe(200);
     const notification = sendMock.mock.calls[0][0];
     expect(notification.html).toContain("We need an MVP by March.");
   });
 
   it("escapes form input in the notification HTML", async () => {
+    siteverifyAnswers(passingSiteverify);
     await submit({ ...form, message: '<a href="https://evil.example">x</a>' });
     const notification = sendMock.mock.calls[0][0];
     expect(notification.html).not.toContain('<a href="https://evil.example">');

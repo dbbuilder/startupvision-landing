@@ -1,15 +1,46 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import Script from "next/script";
 import { motion } from "framer-motion";
 import { ArrowRight, CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
+type TurnstileApi = {
+  render: (
+    container: HTMLElement,
+    options: { sitekey: string; action: string; callback: (token: string) => void }
+  ) => string;
+  reset: (widgetId: string) => void;
+};
+
+declare global {
+  interface Window {
+    turnstile?: TurnstileApi;
+  }
+}
+
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+
 export function ConsultingContact() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const turnstileContainer = useRef<HTMLDivElement>(null);
+  const turnstileWidgetId = useRef<string | null>(null);
+
+  const renderTurnstile = () => {
+    if (!TURNSTILE_SITE_KEY || !window.turnstile || !turnstileContainer.current) return;
+    if (turnstileWidgetId.current !== null) return;
+    turnstileWidgetId.current = window.turnstile.render(turnstileContainer.current, {
+      sitekey: TURNSTILE_SITE_KEY,
+      action: "contact",
+      callback: setTurnstileToken,
+    });
+  };
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -20,6 +51,7 @@ export function ConsultingContact() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
+    setSubmitError("");
 
     try {
       const response = await fetch("/api/contact", {
@@ -28,6 +60,7 @@ export function ConsultingContact() {
         body: JSON.stringify({
           ...formData,
           projectType: "Consultation Request",
+          turnstileToken,
         }),
       });
 
@@ -39,11 +72,20 @@ export function ConsultingContact() {
             event_label: "consultation",
           });
         }
+      } else {
+        const data = await response.json().catch(() => ({}));
+        setSubmitError(data.error ?? "Something went wrong. Please try again.");
       }
     } catch (error) {
       console.error("Form submission error:", error);
+      setSubmitError("Something went wrong. Please try again.");
     } finally {
       setIsSubmitting(false);
+      // Turnstile tokens are single-use: get a fresh one for any retry
+      if (turnstileWidgetId.current !== null) {
+        window.turnstile?.reset(turnstileWidgetId.current);
+        setTurnstileToken("");
+      }
     }
   };
 
@@ -172,9 +214,16 @@ export function ConsultingContact() {
                 />
               </div>
 
+              <div ref={turnstileContainer} />
+              {submitError && (
+                <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                  {submitError}
+                </p>
+              )}
+
               <Button
                 type="submit"
-                disabled={isSubmitting || !formData.name || !formData.email}
+                disabled={isSubmitting || !formData.name || !formData.email || !turnstileToken}
                 className="w-full h-14 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 hover:bg-zinc-800 dark:hover:bg-zinc-100 text-base font-medium"
               >
                 {isSubmitting ? (
@@ -190,6 +239,11 @@ export function ConsultingContact() {
                 )}
               </Button>
             </form>
+            <Script
+              src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+              strategy="afterInteractive"
+              onReady={renderTurnstile}
+            />
           </motion.div>
         </div>
       </div>
