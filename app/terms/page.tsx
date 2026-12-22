@@ -25,7 +25,7 @@ export default function TermsPage() {
 
         <p>
           These terms cover your use of startupvision.net (the &ldquo;site&rdquo;), operated by{" "}
-          <mark>DBBuilder, Inc., doing business as StartupVision</mark> (&ldquo;StartupVision,&rdquo; &ldquo;we&rdquo;).
+          AIDB LLC, doing business as StartupVision (&ldquo;StartupVision,&rdquo; &ldquo;we&rdquo;).
           By using the site, you agree to them.
         </p>
 

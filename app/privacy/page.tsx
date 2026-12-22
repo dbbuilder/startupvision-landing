@@ -23,7 +23,7 @@ export default function PrivacyPage() {
         </p>
 
         <p>
-          This policy describes how <mark>DBBuilder, Inc., doing business as StartupVision</mark> (&ldquo;StartupVision,&rdquo;
+          This policy describes how AIDB LLC, doing business as StartupVision (&ldquo;StartupVision,&rdquo;
           &ldquo;we&rdquo;) handles information collected through startupvision.net.
         </p>
 
