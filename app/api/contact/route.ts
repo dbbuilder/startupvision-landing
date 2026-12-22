@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import escapeHtml from "escape-html";
+import { verifyTurnstile } from "@/lib/turnstile";
 
 // Escape form input before it goes into email HTML: escape-html encodes & < > " ' (text and attributes).
 const esc = (value: unknown) => escapeHtml(String(value ?? ""));
@@ -28,6 +29,7 @@ export async function POST(request: Request) {
       timeline,
       description: descriptionField,
       message,
+      turnstileToken,
     } = body;
     // The live form (ConsultingContact) sends "message"; older senders use "description"
     const description = descriptionField || message;
@@ -37,6 +39,20 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Missing required fields" },
         { status: 400 }
+      );
+    }
+
+    // Bot check before any email is sent (fails closed)
+    const ip =
+      request.headers.get("x-real-ip") ??
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+      "unknown";
+    const turnstile = await verifyTurnstile(turnstileToken, "contact", ip);
+    if (turnstile !== "ok") {
+      if (turnstile === "not_configured") console.error("Contact form: Turnstile is not configured");
+      return NextResponse.json(
+        { error: "Verification failed. Please try again." },
+        { status: turnstile === "not_configured" ? 503 : 403 }
       );
     }
 
