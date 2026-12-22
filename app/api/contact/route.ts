@@ -17,7 +17,6 @@ function getResend() {
 
 export async function POST(request: Request) {
   try {
-    const resend = getResend();
     const body = await request.json();
     const {
       name,
@@ -55,6 +54,8 @@ export async function POST(request: Request) {
         { status: turnstile === "not_configured" ? 503 : 403 }
       );
     }
+
+    const resend = getResend();
 
     // Send notification email to team
     await resend.emails.send({
