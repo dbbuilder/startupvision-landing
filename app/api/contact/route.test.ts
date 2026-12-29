@@ -79,12 +79,12 @@ describe("POST /api/contact", () => {
     expect(sendMock).not.toHaveBeenCalled();
   });
 
-  it("sends the team notification and the confirmation when every check passes", async () => {
+  it("sends only the team notification, never mail to the address typed in", async () => {
     siteverifyAnswers(passingSiteverify);
     const res = await submit(form);
     expect(res.status).toBe(200);
-    expect(sendMock).toHaveBeenCalledTimes(2);
-    expect(sendMock.mock.calls[1][0].to).toEqual(["Ada@Example.com"]);
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(sendMock.mock.calls[0][0].to).toEqual(["chris@servicevision.net"]);
   });
 
   it("puts the visitor's message in the team notification", async () => {
@@ -92,14 +92,14 @@ describe("POST /api/contact", () => {
     const res = await submit({ ...form, message: "We need an MVP by March." });
     expect(res.status).toBe(200);
     const notification = sendMock.mock.calls[0][0];
-    expect(notification.html).toContain("We need an MVP by March.");
+    expect(notification.text).toContain("We need an MVP by March.");
   });
 
-  it("escapes form input in the notification HTML", async () => {
+  it("sends the notification as plain text only", async () => {
     siteverifyAnswers(passingSiteverify);
     await submit({ ...form, message: '<a href="https://evil.example">x</a>' });
     const notification = sendMock.mock.calls[0][0];
-    expect(notification.html).not.toContain('<a href="https://evil.example">');
-    expect(notification.html).toContain("&lt;a href=&quot;https://evil.example&quot;&gt;");
+    expect(notification.html).toBeUndefined();
+    expect(notification.text).toContain('<a href="https://evil.example">x</a>');
   });
 });

@@ -44,7 +44,7 @@ export default function PrivacyPage() {
 
         <h2>How we use it</h2>
         <p>
-          We use contact information to reply to your inquiry and to send you a confirmation of what you submitted. We use
+          We use contact information to reply to your inquiry. We use
           analytics information to understand how the site is used and to improve it. <mark>We do not sell personal
           information.</mark>
         </p>
