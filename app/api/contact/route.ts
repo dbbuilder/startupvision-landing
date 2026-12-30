@@ -71,7 +71,8 @@ export async function POST(request: Request) {
     await resend.emails.send({
       from: "StartupVision <noreply@startupvision.net>",
       to: ["chris@servicevision.net"],
-      subject: `New Lead: ${name} - ${projectType}`,
+      // Visitor text goes into a header here: collapse line breaks so it stays one line
+      subject: `New Lead: ${String(name)} - ${String(projectType)}`.replace(/[\r\n]+/g, " "),
       text,
     });
 

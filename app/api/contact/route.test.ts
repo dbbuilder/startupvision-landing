@@ -102,4 +102,11 @@ describe("POST /api/contact", () => {
     expect(notification.html).toBeUndefined();
     expect(notification.text).toContain('<a href="https://evil.example">x</a>');
   });
+
+  it("keeps the subject on one line when the visitor types line breaks", async () => {
+    siteverifyAnswers(passingSiteverify);
+    await submit({ ...form, name: "Ada\r\nBcc: victim@example.com" });
+    const notification = sendMock.mock.calls[0][0];
+    expect(notification.subject).toBe("New Lead: Ada Bcc: victim@example.com - Consultation Request");
+  });
 });
