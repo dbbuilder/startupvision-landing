@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { sendMock, limitMock } = vi.hoisted(() => ({
+const { sendMock, limitMock, ratelimitConfig } = vi.hoisted(() => ({
+  ratelimitConfig: { window: [] as unknown[], options: [] as unknown[] },
   sendMock: vi.fn(),
   limitMock: vi.fn(),
 }));
@@ -15,8 +16,14 @@ vi.mock("@upstash/redis", () => ({ Redis: { fromEnv: () => ({}) } }));
 
 vi.mock("@upstash/ratelimit", () => ({
   Ratelimit: class {
-    static slidingWindow = () => ({});
+    static slidingWindow = (...args: unknown[]) => {
+      ratelimitConfig.window = args;
+      return { sliding: args };
+    };
     limit = limitMock;
+    constructor(options: unknown) {
+      ratelimitConfig.options.push(options);
+    }
   },
 }));
 
@@ -106,6 +113,53 @@ describe("POST /api/contact", () => {
   it("treats a rate limit store timeout as over the limit", async () => {
     siteverifyAnswers(passingSiteverify);
     limitMock.mockResolvedValue({ success: true, reason: "timeout" });
+    const res = await submit(form);
+    expect(res.status).toBe(429);
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("keys the limit on a fixed prefix, whatever Host header is sent", async () => {
+    siteverifyAnswers(passingSiteverify);
+    await POST(
+      new Request("https://startupvision.net/api/contact", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-real-ip": "203.0.113.7", host: "StartupVision.NET.:443" },
+        body: JSON.stringify(form),
+      })
+    );
+    expect(limitMock).toHaveBeenCalledWith("startupvision.net:contact:ip:203.0.113.7");
+  });
+
+  it("limits to 3 submissions per 10 minutes under the ratelimit:form prefix", async () => {
+    siteverifyAnswers(passingSiteverify);
+    await submit(form);
+    expect(ratelimitConfig.window).toEqual([3, "10 m"]);
+    expect(ratelimitConfig.options[0]).toMatchObject({ prefix: "ratelimit:form" });
+  });
+
+  it("refuses to send when the rate limit store is not configured", async () => {
+    siteverifyAnswers(passingSiteverify);
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+    const res = await submit(form);
+    expect(res.status).toBe(503);
+    expect(limitMock).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("accepts the Vercel Marketplace KV_REST_API_* names", async () => {
+    siteverifyAnswers(passingSiteverify);
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+    vi.stubEnv("KV_REST_API_URL", "https://redis.test");
+    vi.stubEnv("KV_REST_API_TOKEN", "test");
+    const res = await submit(form);
+    expect(res.status).toBe(200);
+  });
+
+  it("treats a rate limit store error as over the limit", async () => {
+    siteverifyAnswers(passingSiteverify);
+    limitMock.mockRejectedValue(new Error("redis down"));
     const res = await submit(form);
     expect(res.status).toBe(429);
     expect(sendMock).not.toHaveBeenCalled();

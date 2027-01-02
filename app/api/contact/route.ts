@@ -56,8 +56,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const host = request.headers.get("host") ?? "unknown-host";
-    const limit = await checkRateLimit(`${host}:contact`, [
+    // Fixed key prefix: the Host header is client-controlled and would let a sender reset the limit
+    const limit = await checkRateLimit("startupvision.net:contact", [
       `ip:${ip}`,
       `email:${String(email).trim().toLowerCase()}`,
     ]);
