@@ -33,8 +33,10 @@ export async function checkRateLimit(form: string, keys: string[]): Promise<Rate
   if (!rl) return "not_configured";
   try {
     const results = await Promise.all(keys.map((key) => rl.limit(`${form}:${key}`)));
+    if (results.some((r) => r.reason === "timeout")) console.error("Rate limit: store timed out; treating as limited");
     return results.every((r) => r.success && r.reason !== "timeout") ? "ok" : "limited";
-  } catch {
+  } catch (error) {
+    console.error("Rate limit: store error; treating as limited", error);
     return "limited";
   }
 }
