@@ -36,7 +36,8 @@ export async function checkRateLimit(form: string, keys: string[]): Promise<Rate
     if (results.some((r) => r.reason === "timeout")) console.error("Rate limit: store timed out; treating as limited");
     return results.every((r) => r.success && r.reason !== "timeout") ? "ok" : "limited";
   } catch (error) {
-    console.error("Rate limit: store error; treating as limited", error);
+    // Log the error type only: Upstash messages echo the command, which holds the keys (IP, email)
+    console.error("Rate limit: store error; treating as limited", error instanceof Error ? error.name : typeof error);
     return "limited";
   }
 }

@@ -159,10 +159,14 @@ describe("POST /api/contact", () => {
 
   it("treats a rate limit store error as over the limit", async () => {
     siteverifyAnswers(passingSiteverify);
-    limitMock.mockRejectedValue(new Error("redis down"));
+    const logSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    limitMock.mockRejectedValue(new Error("ERR quota, command was: [\"evalsha\",\"email:ada@example.com\"]"));
     const res = await submit(form);
     expect(res.status).toBe(429);
     expect(sendMock).not.toHaveBeenCalled();
+    const logged = logSpy.mock.calls.flat().map((arg) => (arg instanceof Error ? arg.message : String(arg))).join(" ");
+    expect(logged).not.toContain("ada@example.com");
+    logSpy.mockRestore();
   });
 
   it("sends the team notification and the confirmation when every check passes", async () => {
